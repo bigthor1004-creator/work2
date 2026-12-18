@@ -1,3 +1,5 @@
+import { fetchMeals as fetchNeisMeals } from './neis.mjs';
+
 const form = document.querySelector('#search');
 const dateInput = document.querySelector('#date');
 const heading = document.querySelector('#selected-date');
@@ -55,6 +57,15 @@ function renderMeal(meal) {
   return card;
 }
 
+async function loadMeals(date, signal) {
+  if (['127.0.0.1', 'localhost'].includes(location.hostname) && new URL('.', import.meta.url).pathname === '/') {
+    const response = await fetch('./api/meals?date=' + encodeURIComponent(date), { signal });
+    if (response.ok) return (await response.json()).meals;
+    if (response.status !== 404) throw new Error('Local API request failed');
+  }
+  return fetchNeisMeals(date, { signal });
+}
+
 async function search() {
   if (!form.reportValidity()) return;
   const date = dateInput.value;
@@ -68,20 +79,15 @@ async function search() {
   status.textContent = '나이스에서 급식 식단을 불러오는 중입니다…';
 
   try {
-    const response = await fetch('/api/meals?date=' + encodeURIComponent(date), {
-      signal: request.signal,
-    });
-    const data = await response.json();
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
+    const results = await loadMeals(date, signal);
     if (request !== activeRequest) return;
-    if (!response.ok) throw new Error(data.error || '급식을 불러오지 못했습니다.');
-    status.textContent = data.meals.length ? '' : '이 날짜에 등록된 급식이 없습니다.';
-    meals.append(...data.meals.map(renderMeal));
-  } catch (error) {
+    status.textContent = results.length ? '' : '이 날짜에 등록된 급식이 없습니다.';
+    meals.append(...results.map(renderMeal));
+  } catch {
     if (request !== activeRequest || request.signal.aborted) return;
     status.setAttribute('data-error', '');
-    status.textContent = error instanceof TypeError
-      ? '서버에 연결할 수 없습니다. 잠시 후 다시 조회해 주세요.'
-      : error.message;
+    status.textContent = '나이스에 연결하지 못했습니다. 잠시 후 다시 조회해 주세요.';
   }
 }
 
@@ -103,4 +109,3 @@ document.querySelector('#today').addEventListener('click', () => {
 });
 dateInput.value = isoDate.format(new Date());
 search();
-
